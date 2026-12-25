@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Bite Point 2D — لعبة الكلاتش والقير العادي</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
+  body {
+    margin: 0; padding: 0; background: #0f172a; color: #f8fafc;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 14px; background: #1e293b; border-bottom: 1px solid #334155;
+    font-size: 14px;
+  }
+  .badge { background: #334155; padding: 4px 10px; border-radius: 999px; font-weight: 700; }
+  .badge.ok { background: #16a34a; }
+  .badge.warn { background: #d97706; }
+  .badge.err { background: #dc2626; }
+  #game-wrap { position: relative; flex: 1; width: 100%; background: #0b1120; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #overlay {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.85); border: 1px solid #475569;
+    padding: 6px 14px; border-radius: 10px; font-size: 13px; text-align: center;
+    pointer-events: none; max-width: 90%;
+  }
+  #hud {
+    display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;
+    padding: 6px 10px; background: #0f172a; border-top: 1px solid #1e293b;
+  }
+  .gauge {
+    background: #1e293b; border-radius: 8px; padding: 6px 8px; text-align: center;
+    border: 1px solid #334155;
+  }
+  .gauge .label { font-size: 11px; color: #94a3b8; }
+  .gauge .val { font-size: 18px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .bar-bg { width: 100%; height: 6px; background: #0f172a; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .bar-fill { height: 100%; width: 0%; background: #22c55e; transition: width 0.05s linear; }
+  #controls {
+    display: grid; grid-template-columns: 1.2fr 1fr 1.6fr; gap: 8px;
+    padding: 8px 10px 14px; background: #1e293b; border-top: 1px solid #334155;
+  }
+  .pedals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .pedal {
+    border: 2px solid #475569; background: #0f172a; color: #f8fafc;
+    border-radius: 10px; padding: 14px 4px; font-weight: 800; font-size: 13px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    cursor: pointer;
+  }
+  .pedal small { font-size: 10px; color: #94a3b8; font-weight: 600; }
+  .pedal.active.clutch { background: #2563eb; border-color: #93c5fd; }
+  .pedal.active.brake  { background: #dc2626; border-color: #fca5a5; }
+  .pedal.active.gas    { background: #16a34a; border-color: #86efac; }
+  .gears { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .gear-btn {
+    background: #0f172a; border: 1px solid #475569; color: #e2e8f0;
+    border-radius: 8px; font-weight: 800; font-size: 14px; padding: 8px 0; cursor: pointer;
+  }
+  .gear-btn.active { background: #f59e0b; color: #0f172a; border-color: #fde68a; }
+  .actions { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+  .action-btn {
+    background: #334155; border: 1px solid #64748b; color: #f8fafc;
+    border-radius: 8px; padding: 10px 6px; font-weight: 700; font-size: 13px; cursor: pointer;
+  }
+  .action-btn.start { background: #16a34a; border-color: #86efac; }
+  .action-btn.warn  { background: #0284c7; border-color: #7dd3fc; }
+</style>
+</head>
+<body>
+
+<header>
+  <div><strong>Bite Point 2D</strong></div>
+  <div id="status-badge" class="badge ok">المحرك شغال</div>
+  <div id="hill-badge" class="badge">طلعة: 0°</div>
+</header>
+
+<div id="game-wrap">
+  <canvas id="canvas"></canvas>
+  <div id="overlay">اضغط كلاتش (Q) ← عشق 1 ← ارفع الكلاتش ببطء مع بنزين (W/↑)</div>
+</div>
+
+<div id="hud">
+  <div class="gauge">
+    <div class="label">RPM (دوران المحرك)</div>
+    <div class="val" id="rpm-val">850</div>
+    <div class="bar-bg"><div class="bar-fill" id="rpm-bar"></div></div>
+  </div>
+  <div class="gauge">
+    <div class="label">السرعة (كم/س)</div>
+    <div class="val" id="speed-val">0</div>
+    <div class="bar-bg"><div class="bar-fill" id="clutch-bar" style="background:#3b82f6"></div></div>
+  </div>
+  <div class="gauge">
+    <div class="label">الغيار / المسافة</div>
+    <div class="val"><span id="gear-val">N</span> · <span id="dist-val">0m</span></div>
+    <div class="label" id="bite-hint" style="color:#60a5fa">الكلاتش: 0%</div>
+  </div>
+</div>
+
+<div id="controls">
+  <div class="pedals">
+    <button class="pedal clutch" id="btn-clutch">كلاتش<small>Q / C</small></button>
+    <button class="pedal brake"  id="btn-brake">فرامل<small>S / ↓</small></button>
+    <button class="pedal gas"    id="btn-gas">بنزين<small>W / ↑</small></button>
+  </div>
+  <div class="gears" id="gear-box">
+    <button class="gear-btn" data-gear="1">1</button>
+    <button class="gear-btn" data-gear="2">2</button>
+    <button class="gear-btn" data-gear="3">3</button>
+    <button class="gear-btn" data-gear="4">4</button>
+    <button class="gear-btn active" data-gear="0">N</button>
+    <button class="gear-btn" data-gear="-1">R</button>
+  </div>
+  <div class="actions">
+    <button class="action-btn start" id="btn-start">تشغيل / إطفاء المحرك (E)</button>
+    <button class="action-btn warn"  id="btn-mode">تبديل: طريق مستوٍ / طلعة</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+
+  // عناصر الواجهة
+  const rpmVal = document.getElementById('rpm-val');
+  const rpmBar = document.getElementById('rpm-bar');
+  const speedVal = document.getElementById('speed-val');
+  const clutchBar = document.getElementById('clutch-bar');
+  const gearVal = document.getElementById('gear-val');
+  const distVal = document.getElementById('dist-val');
+  const biteHint = document.getElementById('bite-hint');
+  const statusBadge = document.getElementById('status-badge');
+  const hillBadge = document.getElementById('hill-badge');
+  const overlay = document.getElementById('overlay');
+
+  // ضبط الحجم
+  function resize() {
+    canvas.width = canvas.clientWidth * (window.devicePixelRatio || 1);
+    canvas.height = canvas.clientHeight * (window.devicePixelRatio || 1);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // نسب القير
+  const GEAR_RATIOS = { '-1': -3.4, '0': 0, '1': 3.5, '2': 2.1, '3': 1.4, '4': 1.0 };
+  const GEAR_NAMES  = { '-1': 'R', '0': 'N', '1': '1', '2': '2', '3': '3', '4': '4' };
+
+  // حالة السيارة واللعبة
+  let state = {
+    engineOn: true,
+    stalled: false,
+    rpm: 850,
+    speed: 0,       // م/ث
+    x: 0,           // متر
+    gear: 0,
+    clutch: 0,      // 0 = مرفوع (معشّق)، 1 = مدعوس للآخر (فاصل)
+    gas: 0,
+    brake: 0,
+    hillMode: false,
+    wheelAngle: 0,
+    shake: 0,
+    smoke: []
+  };
+
+  // صوت المحرك (Web Audio API)
+  let audioCtx = null, osc = null, gain = null;
+  function initAudio() {
+    if (audioCtx) return;
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      osc = audioCtx.createOscillator();
+      gain = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.value = 55;
+      gain.gain.value = 0.0;
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 260;
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+    } catch (e) {}
+  }
+
+  function updateAudio() {
+    if (!audioCtx || !osc || !gain) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    if (!state.engineOn) {
+      gain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
+      return;
+    }
+    const freq = 42 + (state.rpm / 6500) * 165;
+    osc.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.04);
+    const vol = 0.03 + state.gas * 0.04;
+    gain.gain.setTargetAtTime(vol, audioCtx.currentTime, 0.05);
+  }
+
+  // الإدخال (كيبورد + لمس)
+  const keys = {};
+  const touch = { clutch: false, gas: false, brake: false };
+
+  function setGear(g) {
+    // مسموح بالتعشيق دائماً للتبسيط، لكن إذا لم يُضغط الكلاتش يطلع تنبيه
+    if (g !== 0 && state.gear !== g && state.clutch < 0.45 && Math.abs(state.speed) > 0.5) {
+      state.shake = 5;
+      overlay.textContent = 'اضغط الكلاتش قبل تبديل الغيار!';
+    }
+    state.gear = g;
+    document.querySelectorAll('.gear-btn').forEach(b => {
+      b.classList.toggle('active', Number(b.dataset.gear) === g);
+    });
+  }
+
+  document.querySelectorAll('.gear-btn').forEach(btn => {
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); initAudio();
+      setGear(Number(btn.dataset.gear));
+    });
+  });
+
+  function bindPedal(id, prop) {
+    const el = document.getElementById(id);
+    const on = (e) => { e.preventDefault(); initAudio(); touch[prop] = true; el.classList.add('active'); };
+    const off = (e) => { e.preventDefault(); touch[prop] = false; el.classList.remove('active'); };
+    el.addEventListener('pointerdown', on);
+    el.addEventListener('pointerup', off);
+    el.addEventListener('pointercancel', off);
+    el.addEventListener('pointerleave', off);
+  }
+  bindPedal('btn-clutch', 'clutch');
+  bindPedal('btn-brake', 'brake');
+  bindPedal('btn-gas', 'gas');
+
+  function toggleEngine() {
+    initAudio();
+    if (state.engineOn) {
+      state.engineOn = false;
+      state.stalled = false;
+      state.rpm = 0;
+      overlay.textContent = 'تم إطفاء المحرك. اضغط E أو زر التشغيل.';
+    } else {
+      if (state.gear !== 0 && state.clutch < 0.5) {
+        state.shake = 6;
+        overlay.textContent = 'ما يشتغل! حط القير N أو ادعس كلاتش.';
+        return;
+      }
+      state.engineOn = true;
+      state.stalled = false;
+      state.rpm = 850;
+      overlay.textContent = 'اشتغل المحرك! بالتوفيق.';
+    }
+  }
+
+  document.getElementById('btn-start').addEventListener('click', toggleEngine);
+  document.getElementById('btn-mode').addEventListener('click', () => {
+    state.hillMode = !state.hillMode;
+    state.x = 0; state.speed = 0;
+    overlay.textContent = state.hillMode
+      ? 'وضع الطلعة! امسك فرامل مع كلاتش، وابدأ ارفع لنقطة العضّ مع بنزين.'
+      : 'وضع الطريق المستوي! جرب التسارع والتبديل بين الغيارات 1←2←3←4.';
+  });
+
+  window.addEventListener('keydown', (e) => {
+    initAudio();
+    const k = e.key.toLowerCase();
+    keys[k] = true;
+    if (k === '1') setGear(1);
+    if (k === '2') setGear(2);
+    if (k === '3') setGear(3);
+    if (k === '4') setGear(4);
+    if (k === '0' || k === 'n') setGear(0);
+    if (k === 'r') setGear(-1);
+    if (k === 'e') toggleEngine();
+  });
+  window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+
+  // دالة ارتفاع الطريق (طلعة ناعمة في وضع الطلعة)
+  function getSlopeAngle(x) {
+    if (!state.hillMode) return 0;
+    // طلعة بزاوية ~8 درجات بين x= -5 و x= 120
+    if (x > -10 && x < 120) return 0.135; // راديان
+    return 0;
+  }
+
+  function getRoadY(worldX, baseH) {
+    if (!state.hillMode) return baseH;
+    const slope = Math.tan(0.135);
+    const clampedX = Math.max(-10, Math.min(120, worldX));
+    return baseH - (clampedX + 10) * slope * 18;
+  }
+
+  // حلقة الفيزياء
+  let last = performance.now();
+  function update(dt) {
+    const wantClutch = (keys['q'] || keys['c'] || touch.clutch) ? 1 : 0;
+    const wantGas    = (keys['w'] || keys['arrowup'] || touch.gas) ? 1 : 0;
+    const wantBrake  = (keys['s'] || keys['arrowdown'] || touch.brake) ? 1 : 0;
+
+    // حركة دواسات ناعمة
+    state.clutch += (wantClutch - state.clutch) * Math.min(1, dt * (wantClutch ? 10 : 5.5));
+    state.gas    += (wantGas - state.gas)       * Math.min(1, dt * 8);
+    state.brake  += (wantBrake - state.brake)   * Math.min(1, dt * 10);
+
+    // نسبة التعشيق: 0 = فاصل كلياً، 1 = معشّق كلياً
+    // نقطة العضّ (Bite point) بين clutch=0.35 و 0.65
+    let engage = 0;
+    if (state.clutch < 0.72) {
+      engage = Math.min(1, (0.72 - state.clutch) / 0.45);
+    }
+
+    const ratio = GEAR_RATIOS[state.gear] || 0;
+    const slope = getSlopeAngle(state.x);
+    const gravityAccel = -Math.sin(slope) * 9.8; // رجوع للخلف على الطلعة
+
+    if (state.engineOn) {
+      const idleRpm = 850;
+      const targetFreeRpm = idleRpm + state.gas * 5400;
+
+      if (ratio === 0 || engage === 0) {
+        // محرك حر (مور أو كلاتش مدعوس)
+        state.rpm += (targetFreeRpm - state.rpm) * Math.min(1, dt * 6);
+        state.speed += (gravityAccel - state.speed * 0.12) * dt;
+      } else {
+        // سرعة المحرك المرتبطة بالعجلات
+        const wheelRpm = Math.abs(state.speed) * Math.abs(ratio) * 190;
+        const blendedRpm = targetFreeRpm * (1 - engage) + wheelRpm * engage;
+        state.rpm += (blendedRpm - state.rpm) * Math.min(1, dt * 8);
+
+        // عزم المحرك حسب الـ RPM والبنزين
+        const torque = (0.35 + state.gas * 1.15) * (state.rpm > 650 ? 1 : 0.25);
+        const driveDir = Math.sign(ratio);
+        const engineForce = driveDir * torque * Math.abs(ratio) * 2.1 * engage;
+
+        // فحص الإطفاء (Stall) إذا RPM نزل تحت 420 مع تعشيق عالي
+        if (engage > 0.65 && state.rpm < 420 && Math.abs(state.speed) < 2.2) {
+          state.engineOn = false;
+          state.stalled = true;
+          state.rpm = 0;
+          state.shake = 10;
+          overlay.textContent = 'طفت السيارة! (Stall) — اضغط E أو زر التشغيل بعد ما تدعس كلاتش أو تحط N.';
+        }
+
+        const drag = state.speed * 0.22;
+        state.speed += (engineForce + gravityAccel - drag) * dt;
+      }
+    } else {
+      state.rpm += (0 - state.rpm) * Math.min(1, dt * 6);
+      state.speed += (gravityAccel - state.speed * 0.18) * dt;
+    }
+
+    // تطبيق الفرامل
+    if (state.brake > 0) {
+      const brakeDecel = 11.5 * state.brake;
+      if (Math.abs(state.speed) <= brakeDecel * dt) state.speed = 0;
+      else state.speed -= Math.sign(state.speed) * brakeDecel * dt;
+    }
+
+    // حد أقصى للسرعة حسب الغيار
+    const maxSpeed = 48;
+    state.speed = Math.max(-14, Math.min(maxSpeed, state.speed));
+    if (state.rpm > 6500) state.rpm = 6500;
+    if (state.rpm < 0) state.rpm = 0;
+
+    state.x += state.speed * dt;
+    state.wheelAngle += state.speed * dt * 2.4;
+    if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 25);
+
+    // دخان العادم
+    if (state.engineOn && Math.random() < 0.25 + state.gas * 0.5) {
+      state.smoke.push({
+        x: state.x - 1.6,
+        y: 0.35,
+        vx: -0.6 - Math.random() * 1.2,
+        vy: 0.6 + Math.random() * 0.8,
+        life: 1,
+        size: 5 + state.gas * 7
+      });
+    }
+    state.smoke.forEach(p => {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt * 1.4;
+    });
+    state.smoke = state.smoke.filter(p => p.life > 0);
+
+    // تحديث الواجهة
+    rpmVal.textContent = Math.round(state.rpm);
+    const rpmPct = Math.min(100, (state.rpm / 6500) * 100);
+    rpmBar.style.width = rpmPct + '%';
+    rpmBar.style.background = state.rpm > 5200 ? '#ef4444' : state.rpm > 3500 ? '#f59e0b' : '#22c55e';
+
+    speedVal.textContent = Math.round(Math.abs(state.speed) * 3.6);
+    clutchBar.style.width = Math.round(state.clutch * 100) + '%';
+    gearVal.textContent = GEAR_NAMES[state.gear];
+    distVal.textContent = Math.round(state.x) + 'm';
+
+    const bite = state.clutch >= 0.32 && state.clutch <= 0.66;
+    biteHint.textContent = bite ? 'نقطة العضّ (Bite Point)!' : `الكلاتش: ${Math.round(state.clutch * 100)}%`;
+    biteHint.style.color = bite ? '#facc15' : '#60a5fa';
+
+    if (state.engineOn) {
+      statusBadge.textContent = 'المحرك شغال';
+      statusBadge.className = 'badge ok';
+    } else if (state.stalled) {
+      statusBadge.textContent = 'طفت (Stalled)!';
+      statusBadge.className = 'badge err';
+    } else {
+      statusBadge.textContent = 'مطفي';
+      statusBadge.className = 'badge warn';
+    }
+    hillBadge.textContent = `طلعة: ${Math.round(slope * 180 / Math.PI)}°`;
+
+    updateAudio();
+  }
+
+  // الرسم
+  function draw() {
+    const w = canvas.width, h = canvas.height;
+    const dpr = window.devicePixelRatio || 1;
+    ctx.save();
+    ctx.clearRect(0, 0, w, h);
+
+    // سماء متدرجة
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#0f172a');
+    sky.addColorStop(0.65, '#1e293b');
+    sky.addColorStop(1, '#334155');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // اهتزاز عند الـ stall
+    if (state.shake > 0) {
+      ctx.translate((Math.random() - 0.5) * state.shake * dpr, (Math.random() - 0.5) * state.shake * dpr);
+    }
+
+    const baseRoadY = h * 0.72;
+    const ppm = 24 * dpr; // بكسل لكل متر
+    const camX = state.x;
+    const carScreenX = w * 0.32;
+
+    // رسم الطريق
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let sx = -20; sx <= w + 20; sx += 20) {
+      const wx = camX + (sx - carScreenX) / ppm;
+      const ry = getRoadY(wx, baseRoadY) - (getRoadY(camX, baseRoadY) - baseRoadY);
+      ctx.lineTo(sx, ry);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fillStyle = '#0f172a';
+    ctx.fill();
+
+    // خط الإسفلت العلوي
+    ctx.beginPath();
+    for (let sx = -20; sx <= w + 20; sx += 20) {
+      const wx = camX + (sx - carScreenX) / ppm;
+      const ry = getRoadY(wx, baseRoadY) - (getRoadY(camX, baseRoadY) - baseRoadY);
+      if (sx === -20) ctx.moveTo(sx, ry); else ctx.lineTo(sx, ry);
+    }
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 4 * dpr;
+    ctx.stroke();
+
+    // علامات المسافة على الطريق
+    ctx.fillStyle = '#475569';
+    ctx.font = `${11 * dpr}px sans-serif`;
+    const startM = Math.floor(camX - 15);
+    const endM = Math.ceil(camX + 40);
+    for (let m = startM; m <= endM; m++) {
+      if (m % 5 !== 0) continue;
+      const sx = carScreenX + (m - camX) * ppm;
+      const ry = getRoadY(m, baseRoadY) - (getRoadY(camX, baseRoadY) - baseRoadY);
+      ctx.fillRect(sx - 1 * dpr, ry, 2 * dpr, 10 * dpr);
+      ctx.fillText(m + 'm', sx - 8 * dpr, ry + 24 * dpr);
+    }
+
+    // دخان العادم
+    state.smoke.forEach(p => {
+      const sx = carScreenX + (p.x - camX) * ppm;
+      const ry = getRoadY(p.x, baseRoadY) - (getRoadY(camX, baseRoadY) - baseRoadY);
+      ctx.fillStyle = `rgba(148, 163, 184, ${p.life * 0.4})`;
+      ctx.beginPath();
+      ctx.arc(sx, ry - p.y * ppm, p.size * dpr * (1.4 - p.life * 0.5), 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // رسم السيارة
+    const carAngle = -getSlopeAngle(state.x);
+    ctx.save();
+    ctx.translate(carScreenX, baseRoadY);
+    ctx.rotate(carAngle);
+
+    // ظل
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath();
+    ctx.ellipse(0, 2 * dpr, 58 * dpr, 8 * dpr, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // هيكل السيارة
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.roundRect(-56 * dpr, -36 * dpr, 112 * dpr, 24 * dpr, 6 * dpr);
+    ctx.fill();
+
+    // السقف والزجاج
+    ctx.fillStyle = '#0284c7';
+    ctx.beginPath();
+    ctx.moveTo(-34 * dpr, -35 * dpr);
+    ctx.lineTo(-18 * dpr, -58 * dpr);
+    ctx.lineTo(22 * dpr, -58 * dpr);
+    ctx.lineTo(38 * dpr, -35 * dpr);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#bae6fd';
+    ctx.beginPath();
+    ctx.moveTo(-28 * dpr, -37 * dpr);
+    ctx.lineTo(-15 * dpr, -53 * dpr);
+    ctx.lineTo(18 * dpr, -53 * dpr);
+    ctx.lineTo(31 * dpr, -37 * dpr);
+    ctx.closePath();
+    ctx.fill();
+
+    // أضواء
+    ctx.fillStyle = state.brake > 0.1 ? '#ef4444' : '#7f1d1d';
+    ctx.fillRect(-56 * dpr, -32 * dpr, 7 * dpr, 10 * dpr);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(49 * dpr, -31 * dpr, 7 * dpr, 9 * dpr);
+
+    // العجلات
+    function drawWheel(wx) {
+      ctx.save();
+      ctx.translate(wx * dpr, -12 * dpr);
+      ctx.rotate(state.wheelAngle);
+      ctx.fillStyle = '#020617';
+      ctx.beginPath();
+      ctx.arc(0, 0, 15 * dpr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.arc(0, 0, 7 * dpr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-2 * dpr, -7 * dpr, 4 * dpr, 1
